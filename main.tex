@@ -1,0 +1,599 @@
+% Master Semester Project Proposal (LaTeX template)
+% Topic: Combinatorial Bandits vs RL/MDP for (Stochastic) Shortest-Path Problems
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{soul}
+\usepackage{mathtools}
+\usepackage{dsfont}
+
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\newcommand{\E}{\mathbb{E}}
+\renewcommand{\Pr}{\mathbb{P}}
+
+\title{Master's Semester Project \\
+\large Shortest-Path Problems through Combinatorial Bandits and MDPs}
+\author{Student: \texttt{Youssef Chelaifa} \qquad Supervisor(s): \texttt{Prof.\ Daniel Kuhn, Mengmeng Li}}
+\date{\texttt{Spring Semester 2026}}
+
+\begin{document}
+\maketitle
+
+\section*{Project Summary}
+This project investigates when \emph{shortest-path} problems are best modeled and solved as (i) \emph{combinatorial bandits} or (ii) \emph{reinforcement learning (RL) / Markov decision processes (MDPs)}. The goal is to experimentally and theoretically validate modeling advantages of each paradigm---including contextual variants and best-of-both-worlds regret bound derivations---and to characterize problem classes where these approaches are most suitable for real-world applications.
+
+% \section*{Main Objectives}
+% \begin{enumerate}[leftmargin=*, itemsep=0.35em]
+%     \item \textbf{Modeling validation:} Identify and formalize advantages of combinatorial bandit models versus RL/MDP models for shortest-path problems (e.g., feedback structure, stationarity assumptions, partial observability, nonstationarity, coupling across agents).
+%     \item \textbf{Algorithmic benchmarking:} Implement representative bandit and RL algorithms and evaluate their empirical performance on classical shortest-path benchmarks and controlled synthetic environments.
+%     \item \textbf{Problem-class characterization:} Determine classes of shortest-path-like problems where each approach is most appropriate (e.g., static unknown edge costs vs.\ dynamic stochastic transitions; path-level feedback vs.\ node-level state feedback; contextual side-information).
+%     \item \textbf{Best-of-both-worlds technique:} Study techniques that interpolate between robustness and efficiency.
+% \end{enumerate}
+
+\section*{Methodology}
+We will study shortest-path problems on directed graphs $G=(V,E)$ with a source node $s\in V$ and destination $t\in V$.
+Depending on the application, uncertainty may enter through:
+\begin{itemize}[leftmargin=*, itemsep=0.25em]
+    \item unknown edge costs (possibly time-varying or context-dependent),
+    \item stochastic travel times / transitions (e.g., random delays, incidents),
+    \item partial observability (only path-level feedback).
+    % \item contextual side information $x$ (time of day, weather, demand regime, etc.).
+\end{itemize}
+
+\paragraph{Bandit model.}
+Each action is a feasible path $p \in \mathcal{P}(s,t)$. The learner selects a path and observes feedback such as:
+\begin{itemize}[leftmargin=*, itemsep=0.25em]
+    \item \emph{bandit feedback:} only total travel cost of the chosen path,
+    \item \emph{semi-bandit feedback:} costs of edges on the chosen path.
+\end{itemize}
+
+\paragraph{RL/MDP model.}
+Alternatively, we can formulate shortest-path as an MDP with:
+\[
+\mathcal{S}=V,\quad \mathcal{A}(v)=\{(v,u)\in E\},\quad r(v,a) = -c(v,a),
+\]
+and transitions $P(\cdot \mid v,a)$ that may be deterministic (classical shortest path) or stochastic. 
+% We will consider the episodic formulation, and contextual state augmentation when relevant.
+
+
+% \paragraph{Experimental setup.}
+% \begin{itemize}[leftmargin=*, itemsep=0.25em]
+%     \item \textbf{Environments:} (i) synthetic graphs with controlled structure (grid, random geometric, scale-free),
+%     (ii) classical shortest-path instances, and optionally (iii) a lightweight real-data-inspired setting (e.g., time-dependent travel-time distributions).
+%     \item \textbf{Metrics:} regret, cumulative cost, convergence speed, sample efficiency, computational cost, and robustness to nonstationarity / misspecification.
+%     \item \textbf{Ablations:} compare feedback models (bandit vs.\ semi-bandit), contextualization, and hybrid/BoBW components.
+% \end{itemize}
+
+% In addition, we also aim to support empirical findings with theoretical analysis or structured arguments, such as:
+% \begin{itemize}[leftmargin=*, itemsep=0.25em]
+%     \item mapping assumptions to guarantees (e.g., when edge costs are i.i.d.\ vs.\ adversarial),
+%     \item how feedback granularity changes achievable regret/sample complexity,
+%     \item when MDP modeling adds value (state-dependent stochasticity, control-dependent transitions, long-horizon coupling),
+%     \item when bandit modeling is more faithful (limited observability, path-level feedback, fast adaptation).
+% \end{itemize}
+
+% \section*{Scope}
+% \begin{itemize}[leftmargin=*, itemsep=0.25em]
+%     \item running systematic experiments on shortest-path tasks under multiple uncertainty/feedback regimes,
+%     \item extracting conclusions about which modeling paradigm fits which problem class, and ideally optimal algorithms for each classes of problems.
+% \end{itemize}
+
+
+\section{Bandit Modeling and the EXP3 Algorithm}
+
+\paragraph{Problem setting and interaction protocol.}
+We study the online shortest-path problem on a fixed layered DAG
+$G=(V,E)$ with source $s$ and sink $t$. The learner's action set is the
+set $\mathcal{P}(s,t)$ of source-to-sink paths, encoded by the path-edge
+incidence matrix $M\in\{0,1\}^{P\times E}$. Learning proceeds over $T$
+rounds. At each round $t$: (i) the environment fixes an edge-loss vector
+$\ell_t\in[0,1]^E$ (chosen i.i.d., switching, or adversarially, and not
+revealed in advance); (ii) the learner samples a path $a_t\in\mathcal{P}$
+from its current distribution and plays it; (iii) the learner incurs the
+path loss $\ell_t(a_t)=\sum_{e}M_{a_t,e}\ell_t(e)$ and receives feedback.
+We work in the \emph{semi-bandit} model: the learner observes the loss
+$\ell_t(e)$ on every edge of the played path, but on no other edge. (The
+weaker \emph{bandit} model reveals only the scalar total $\ell_t(a_t)$.)
+The goal is to minimise the regret against the best fixed path in
+hindsight; the formal regret notions are given in Section~\ref{sec:setup}.
+
+
+EXP3 was introduced for the adversarial multi-armed bandit (see~\cite[Ch.~11]{lattimore2020bandit}) and adapted to the combinatorial shortest-path setting by~\cite{gyorgy2007line}. By design it makes no stochasticity assumption on the loss stream: the EXP3 regret bound (Theorem~\ref{thm:exp3-stoch}, stated in Section~\ref{sec:stoch-rates}) holds for any sequence $\ell_1, \ldots, \ell_T \in [0,1]^E$. Stochastic edge costs are therefore a special case of the setting EXP3 was built for, not its native target --- a framing that matters when we compare EXP3 against the stochastic-aware FPOP in \S3 and \S4.
+
+\noindent We instantiate EXP3 in its \emph{path-softmax/semi-bandit} form. Actions are the $P$ source-to-sink paths in the Directed Acyclic Graph (DAG), encoded by the path-edge incidence matrix $M\in\{0,1\}^{P\times E}$ with $M_{j,e}=1$ iff edge $e$ lies on path $j$. At each round the learner samples a path from a softmax distribution, plays it, observes the loss on every edge of the played path (semi-bandit feedback), and updates per-path log-weights using an inverse-propensity-weighted edge gain estimator with an additive bias term. The mixing parameter $\gamma$ guarantees a uniform exploration floor; the bias term $\beta$ stabilises the variance of the importance weights at the cost of a small constant bias.
+
+\begin{algorithm}[!ht]
+\caption{EXP3 with path-softmax sampling and shifted semi-bandit updates}
+\label{alg:exp3}
+\begin{algorithmic}[1]
+\Require horizon $T$; path-edge matrix $M\in\{0,1\}^{P\times E}$; exploration $\gamma\in(0,1)$, step size $\eta\in(0,1)$, bias term $\beta>0$
+\State Initialize log-weights $\theta_j\gets 0$ for all paths $j\in[P]$
+\State Pre-compute $c_e \gets \sum_{j} M_{j,e}$ \Comment{number of paths through edge $e$}
+\For{$t=1,\dots,T$}
+    \State $w_j \gets \exp\!\big(\theta_j-\max_k \theta_k\big)$, \quad $W\gets\sum_j w_j$
+    \State $p_j \gets (1-\gamma)\,\dfrac{w_j}{W} + \dfrac{\gamma}{P}$ \Comment{path sampling distribution}
+    \State Sample $I_t\sim p$ and play path $I_t$; observe edge losses $\{\ell_{t,e}\}_{e\in I_t}$
+    \State $q_e \gets (1-\gamma)\,\dfrac{\sum_j w_j M_{j,e}}{W} + \gamma\,\dfrac{c_e}{P}$ \Comment{edge-marginal under $p$}
+    \State $\hat g_{t,e} \gets \dfrac{(1-\ell_{t,e}+\beta)\,\mathbf{1}\{e\in I_t\} + \beta\,\mathbf{1}\{e\notin I_t\}}{\max(q_e,\,\varepsilon)}$ \Comment{shifted per-edge gain}
+    \State $\theta_j \gets \theta_j + \eta\,\sum_{e} M_{j,e}\,\hat g_{t,e}$ \Comment{aggregate edge gains back to paths}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Step-by-step.} \textbf{Lines 4--5} mix the path softmax with a uniform $\gamma/P$ floor; this is the exploration that keeps every $q_e$ bounded away from zero. The $-\max_k \theta_k$ subtraction in line 4 is the standard log-sum-exp stabilization and does not affect the sampling probabilities, since the softmax distribution is invariant under additive constants in the exponent. \textbf{Line 7} computes the marginal probability that the sampled path uses edge $e$ under the current $p$, which is the importance-weight denominator. \textbf{Line 8} is a shifted estimator: the gain $1-\ell_{t,e}$ enters only on edges actually traversed, and the bias $\beta/q_e$ is paid uniformly so even under-sampled edges receive a small positive update. \textbf{Line 9} aggregates per-edge gains back to per-path weights via $M$, so a path is rewarded for using cheap edges even when that exact path was not the one sampled---this is the only mechanism by which EXP3 shares information across paths.
+
+\paragraph{Relation to \cite{gyorgy2007line}.} The above is a simplified variant of the bandit-shortest-path algorithm of \cite{gyorgy2007line}. Two implementation choices differ. First, \cite{gyorgy2007line} mixes exploration over a covering set $C \subseteq \mathcal{P}$ with $|C| \le |E|$, designed so every edge lies on at least one path in $C$, yielding a per-edge exploration floor $q_e \ge \gamma/|E|$. We instead mix uniformly over all $P$ paths, giving $q_e \ge \gamma c_e/P$. For graphs with heavy edge overlap (bottleneck, grid) the latter floor is larger and the estimator has lower variance; for sparse-overlap graphs (parallel) the two coincide on traversed edges. Second, \cite{gyorgy2007line} maintains explicit edge-weight products and samples paths by dynamic programming on the DAG in $O(|E|)$ per round; we maintain per-path log-weights directly, costing $O(P|E|)$ per round but simplifying the presentation. The estimator and the weight-update rule are otherwise identical.
+
+\paragraph{The gap $\Delta$ in the stochastic shortest-path (SSP) context.} Throughout this work we use $\Delta$ to denote the \emph{minimum per-edge sub-optimality gap} of the stochastic shortest-path instance,
+\[
+\Delta \;=\; \min_{e\in\pi^\star,\ e'\notin\pi^\star}\bigl(\bar\ell(e') - \bar\ell(e)\bigr),
+\]
+where $\bar\ell(e)=\E[\ell_t(e)]$ is the mean cost of edge $e$ and $\pi^\star$ is the (mean-)optimal source-to-sink path. Operationally, $\Delta$ measures how statistically distinguishable the shortest path is from its competitors: it is the smallest expected-cost margin a learner must resolve through noisy edge samples in order to certify that an edge belongs to $\pi^\star$. Two regimes are then natural for an SSP problem:
+\begin{itemize}[leftmargin=*, itemsep=0.15em, topsep=0.2em]
+    \item \emph{Weak gap} ($\Delta=0$): the optimal path is not unique, at least two distinct paths attain the minimum mean cost so no finite number of samples can separate $\pi^\star$ from its tied competitors (the tie holds in expectation, not just in the realized sample). Any algorithm is noise-limited and the achievable regret rate is $\Theta(\sqrt{T})$.
+    The weak-gap regime serves as a control: it isolates the noise-limited floor common to both algorithms, so that any separation observed at $\Delta > 0$ is attributable to gap-exploitation rather than to graph structure.
+    \item \emph{Strong gap} ($\Delta>0$): the shortest path is uniquely identifiable; after $\Omega(\log T/\Delta^{2})$ visits to each $(s,a)$ a gap-adaptive algorithm can lock onto $\pi^\star$ and accrue only $O(\log T)$ regret. The dependence on $\Delta^{-2}$ comes directly from Hoeffding-type concentration: distinguishing two edges with mean-cost separation $\Delta$ requires $\Theta(1/\Delta^2)$ samples.
+\end{itemize}
+The two values used in the experiments, $\Delta=0$ and $\Delta=0.25$, are calibrated so the strong-gap setting sits well above the standard deviation of a single edge observation, while the weak-gap setting places at least two paths in an exact mean tie. More generally, $\Delta = 0$ and $\Delta = 0.25$ are two sampled points on a continuous gap axis; the theory of Sections~\ref{sec:stoch-rates}--\ref{sec:fpop-gap} predicts a smooth $\sqrt{T} \to \log T$ interpolation in the regret rate as $\Delta$ increases, of which these two regimes are the extremes. This is the same $\Delta$ that reappears in the FPOP analysis (Theorem~\ref{thm:fpop-gap}) as the quantity controlling the transition from a $\sqrt{T}$ to a $\log T$ regret rate.
+
+\noindent We benchmarked EXP3 (semi-bandit, path-softmax) on three topologies—4$\times$4 grid, $K$ parallel paths, and a 2-decision bottleneck—under both Bernoulli ($\sigma^2\!\approx\!0.25$) and Uniform ($\sigma^2\!=\!1/12$) edge-cost streams, in a weak-gap ($\Delta\!=\!0$) and a strong-gap ($\Delta\!=\!0.25$) regime.
+
+\paragraph{Behavior.} Across all topologies, EXP3 produces the textbook $\widetilde{O}(\sqrt{T})$ curve: regret keeps growing with $T$ even when the optimal path becomes statistically separable. The Uniform stream gives modestly lower regret than Bernoulli at matched gap (lower per-edge variance), but the qualitative shape is identical\footnote{We verified this by re-running the comparison with Bernoulli rescaled to support $\{0.211, 0.789\}$ (variance $1/12$, matching Uniform); the curves coincide up to noise, confirming the gap reflects variance, not distribution shape.}—EXP3 does not exploit stationarity, it merely tracks reward differences at the path level.
+
+\paragraph{Topology where EXP3 is most competitive.} The $4\times 4$ \textbf{grid} is EXP3's best showing: the action set is moderate, paths share many edges, and the gap between EXP3 and FPOP stays small in the weak regime. As soon as the gap widens, EXP3 falls behind, but the loss is not catastrophic.
+
+\paragraph{Where EXP3 breaks down.} In the \textbf{parallel-$K$} setting with $K\!=\!20$ and strong gap, EXP3 reaches final regret $\approx 3.1\!\times\!10^3$ vs.\ FPOP's $\approx 30$—a two-order-of-magnitude gap. The \textbf{bottleneck} is similar at $W\!=\!4$: EXP3 $\approx 700$ vs.\ FPOP $\approx 7$. Path-softmax cannot share information across the combinatorially many paths that overlap in edges, so EXP3 pays for re-exploring each path independently.
+\paragraph{Adversarial behavior.} We re-evaluated EXP3 against a leader-punishing exponential-moving-average (EMA) adversary on the three topologies above. At each round $t$ the emitted reward on edge $e$ is
+\[
+r_t(e) \;=\; \mathrm{clip}\bigl(\,b_t(e) \;-\; \alpha\cdot\mathrm{ema}_t(e)\,,\ 0,\ 1\bigr),
+\qquad \mathrm{ema}_{t+1}(e) = (1-\eta)\,\mathrm{ema}_t(e) + \eta\,\mathbf{1}\!\left[e\in\text{visited}_t\right],
+\]
+where $\mathrm{clip}(x, a, b) := \max(a, \min(b, x))$ denotes truncation to the interval $[a, b]$. With base stream $b_t \!\sim\! \text{Bernoulli}$ at variance $1/12$ and gap $0$, $\eta=0.01$ (so the EMA has $\sim\!100$-round memory), and $\alpha \in \{0, 0.1, 0.25, 0.5, 1\}$. Regret is measured against the best fixed path in hindsight on each algorithm's realized emitted stream (so $R(t)\!\geq\!0$). EXP3 \emph{degrades smoothly} with $\alpha$: its diffuse exponential weights spread mass before any single path can be heavily punished, so the adversary never traps it. At $\alpha=0.25$, EXP3 reaches final regret $\approx 519$ (grid), $480$ (bottleneck), $696$ (parallel); at $\alpha=1.0$, $\approx 485, 398, 2085$ respectively. EXP3 is the better of the two on every topology and every $\alpha\!>\!0$.
+
+
+\section{FPOP}
+
+\paragraph{Problem setting and interaction protocol.}
+We recast the shortest-path problem as a layered, loop-free stochastic
+shortest-path (SSP) problem, following \cite{neu2012adversarial} (see also the preliminaries of
+\cite{rosenberg2020near}). The state space is $S=S_0\cup\dots\cup S_L$ with a single source in
+$S_0$ and a single sink in $S_L$; at a state $s$ the actions $A(s)$ are the
+outgoing edges, and a transition $P(\cdot\mid s,a)$ moves the learner from
+a layer-$\ell$ state to a layer-$(\ell+1)$ state. The transition function
+$P^\star$ is unknown to the learner and may be stochastic. Learning proceeds
+in $T$ episodes; in each episode the learner commits to a policy
+$\pi:S\to A$, traverses one source-to-sink trajectory of length $L$ under
+$P^\star$, and then receives \emph{full-information} edge feedback:
+the loss $\ell_t(s,a)$ of every state-action pair, not only those visited.
+Regret is measured against the best fixed policy in hindsight.
+
+FPOP (Follow-the-Perturbed-Optimal-Path) \cite{neu2012adversarial} treats the shortest-path problem as a layered episodic shortest-path-problem (SSP) with state space $\mathcal{S}$ partitioned into $L+1$ layers\footnote{\emph{Layered}: the states are partitioned into ordered groups
+$S_0,\dots,S_L$ such that every transition goes from a layer-$\ell$ state
+to a layer-$(\ell+1)$ state, so no trajectory revisits a layer (loop-free),
+and every source-to-sink path has the same length $L$. \emph{Episodic}:
+learning is organised into episodes, each a single source-to-sink traversal
+of length $L$. The layer of a state
+is its depth from the source; this holds for all topologies we study
+(parallel, bottleneck, shuffled). On the $K\times K$ grid the layers
+coincide with Manhattan ($L_1$) distance from the source,
+$S_\ell=\{(r,c):r+c=\ell\}$, since each right/down move increases $r+c$ by
+exactly one.} $\mathcal{S}_0,\dots,\mathcal{S}_L$ and full-information edge feedback: at the end of each episode (one episode = one complete source-to-sink traversal, i.e. $L$ consecutive transitions; episode $t$ corresponds to round $t$ of Algorithm~\ref{alg:fpop}) the learner observes $r_t(s,a)$ for \emph{every} state-action pair after adopting action $a$, not only those visited. The algorithm is two ideas glued together. First, an upper-confidence-style \emph{optimism over transitions}: at each $(s,a)$ it maintains an empirical transition $\hat P_{s,a}$ and an $L_1$ confidence ball of radius $r_{s,a}$ around it, then performs an \emph{extended dynamic program} that jointly optimises over policy and over feasible transitions inside the ball. Second, a \emph{Follow-the-Perturbed-Leader} (FPL) regularisation: per-$(s,a)$ exponential perturbations $Y(s,a)\sim\text{Exp}(\eta)$ are added to the cumulative reward used by the planner, breaking ties and providing the implicit randomisation that makes the procedure robust to adversarial reward streams. 
+% {\color{blue}The doubling-trick epoch schedule freezes the data feeding the confidence sets and refreshes the perturbations only when within-epoch visits double, so consecutive episodes use the same plan unless evidence has materially changed.} {\color{red}[ML: I am confused by this description, especially the meaning of freezing the data and refreshes perturbations. I am also not sure whether it is best to describe the doubling trick in this overview part and not the line-by-line explanation part.]}
+
+\begin{algorithm}[!ht]
+\caption{FPOP — Follow-the-Perturbed-Optimistic-Policy (full-information edge feedback)}
+\label{alg:fpop}
+\begin{algorithmic}[1]
+\Require horizon $T$; layered SSP $(\mathcal{S},\mathcal{A},P^\star)$ with layers $\mathcal{S}_0,\dots,\mathcal{S}_L$; perturbation scale $\eta$; confidence parameter $\delta$
+\State $n(s,a)\gets 0$, \quad $N(s,a)\gets 0$, \quad $\hat M(s,a,s')\gets 0$, \quad $R(s,a)\gets 0$ for all $(s,a,s')$
+\State $Y(s,a)\sim\text{Exp}(\eta)$ for all $(s,a)$ \Comment{FPL perturbations, per-epoch}
+\State $L_\delta \gets \log\!\big(T|\mathcal{S}||\mathcal{A}|/\delta\big)$;\quad $\hat P^{(1)}_{s,a}\gets\text{Unif}(\mathcal{S}_{\ell(s)+1})$;\quad epoch index $k\gets 1$
+\For{$t=1,\dots,T$}
+    \State \textbf{Confidence sets:} for each $(s,a)$ set
+    \[ r_{s,a}\gets\min\!\Big(\sqrt{\tfrac{2|\mathcal{S}_{\ell(s)+1}|\,L_\delta}{\max(1,N(s,a))}},\;2\Big),\quad \mathcal{C}_{s,a}\gets\{P:\|P-\hat P^{(k)}_{s,a}\|_1\le r_{s,a}\} \]
+    \State \textbf{Optimistic planning:} solve the extended Bellman recursion
+    \[ V_L(s)=0,\qquad V_\ell(s)=\max_{a\in\mathcal{A}(s)}\;\Big[R(s,a)+Y(s,a)+\max_{P\in\mathcal{C}_{s,a}}\!\!\sum_{s'\in\mathcal{S}_{\ell+1}}\!\!P(s')\,V_{\ell+1}(s')\Big] \]
+    \State Let $\pi_t$ be the maximising policy
+    \State \textbf{Roll-out:} $s\gets s_0$; for $\ell=0,\dots,L-1$ play $a=\pi_t(s)$, draw $s'\sim P^\star(\cdot\mid s,a)$; on each transition $(s,a,s')$ set $n(s,a)\mathrel{+}=1$, $\hat M(s,a,s')\mathrel{+}=1$, $s\gets s'$
+    \State \textbf{Full-information feedback:} observe $r_t(s,a)$ for all $(s,a)$; \;$R(s,a)\mathrel{+}=r_t(s,a)$
+    \If{$\exists(s,a):\ n(s,a)\ge N(s,a)$}
+        \State $N(s,a)\gets N(s,a)+n(s,a)$ for all $(s,a)$ \Comment{cumulative epoch-start counts}
+        \State $\hat P^{(k+1)}_{s,a}(s')\gets \hat M(s,a,s')/\max(1,N(s,a))$
+        \State $n(s,a)\gets 0$ for all $(s,a)$;\; $Y(s,a)\sim\text{Exp}(\eta)$ for all $(s,a)$;\; $k\gets k+1$
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\noindent We use the convention of \cite{neu2012adversarial}: $n(s,a)$ is the within-epoch visit counter (reset at the end of every epoch) and $N(s,a)$ is the cumulative visit count up to the start of the current epoch (used both inside the confidence-radius and as the reference against which the new-epoch trigger is checked).
+
+Formally, denote by $s_\ell^{(\tau)}$ and $a_\ell^{(\tau)}$ the state and action at layer $\ell$ of episode $\tau$, and let $t_k$ be the first episode of epoch $k$. Then within epoch $k$,
+\begin{align*}
+N(s,a) &= \sum_{\tau=1}^{t_k - 1}\sum_{\ell=0}^{L-1}
+  \mathds{1}\{s_\ell^{(\tau)} = s,\, a_\ell^{(\tau)} = a\}, \\
+\hat M(s,a,s') &= \sum_{\tau=1}^{t_k - 1}\sum_{\ell=0}^{L-1}
+  \mathds{1}\{s_\ell^{(\tau)} = s,\, a_\ell^{(\tau)} = a,\,
+  s_{\ell+1}^{(\tau)} = s'\},
+\end{align*}
+matching Eq.~(2) of \cite{neu2012adversarial}. Algorithm~\ref{alg:fpop} maintains both incrementally (lines 8 and 11) rather than recomputing them from the trajectory at each new epoch, but the values at the start of epoch $k$ coincide with the formulas above.
+
+\paragraph{Step-by-step.} \textbf{Line 5} sizes the $L_1$ ball by Hoeffding-type concentration: shrinking with $1/\sqrt{N(s,a)}$ as visits accumulate, capped at $2$ (the $L_1$ diameter of the simplex) when $(s,a)$ has been seen too few times to trust at all. \textbf{Line 6} is the optimistic backward induction over the layered DAG: at each layer-$\ell$ state we pick the action that maximises perturbed cumulative reward plus the most favourable feasible transition to the next layer, with $L$ backward sweeps yielding $\pi_t$. The inner $\max$ over $\mathcal{C}_{s,a}$ is solved in closed form by shifting transition mass toward whichever next-layer state has the highest $V_{\ell+1}$ (an $L_1$ extreme-point computation, not a general LP). \textbf{Line 8} executes $\pi_t$ under the \emph{true} (unknown) transition $P^\star$ for one episode and accumulates the within-epoch visit counters. \textbf{Line 9} is what makes FPOP a full-information procedure: rewards on \emph{all} state-action pairs are revealed, so $R$ is updated globally even though the rolled-out path touches only $L$ of them. \textbf{Lines 10--14} implement the epoch update: confidence-set inputs are not refreshed every step but only when some $(s,a)$ has accumulated as many within-epoch visits as it had at the start of the epoch, at which point the empirical $\hat P^{(k+1)}$ is recomputed and a fresh perturbation vector is drawn. Between epochs the planner's reward landscape changes only through the cumulative $R$ term, so successive episodes commit to the same plan unless the evidence has shifted enough to trigger a new epoch.
+
+\paragraph{Remark (deviations from \cite{neu2012adversarial}).} Two implementation choices follow our code rather than the paper verbatim. (i)~We cap $r_{s,a}$ at the $L_1$-simplex diameter $2$, since any larger radius gives a vacuous constraint. (ii)~Algorithm~\ref{alg:fpop} uses only the current-epoch confidence ball $\mathcal{C}_{s,a}$ in line~5, rather than the intersection $\bigcap_{j=1}^{k} \widehat{\mathcal{P}}_j^{(s,a)}$ of all past-epoch balls as in \cite[Eq.~(4)]{neu2012adversarial}. \cite{neu2012adversarial} use the intersection to guarantee that the confidence sets shrink monotonically across epochs, a property their proof of Theorem~1 relies on. We omit it for implementational simplicity; the practical consequence is that Theorem~\ref{thm:fpop-stoch}'s bound from \cite{neu2012adversarial} applies to our variant only modulo this caveat. On the small layered topologies of our experiments the empirical centers $\hat{P}^{(k)}_{s,a}$ stabilize quickly once any reasonable amount of data has been collected, so the intersection is effectively a no-op in practice.
+
+
+FPOP (Follow-the-Perturbed-Optimal-Path with full-information edge feedback) was run on the same three topologies and the same two streams/regimes as EXP3, with shared cost streams across seeds for a fair head-to-head.
+
+\paragraph{Behavior.} In the strong-gap regime FPOP's regret \emph{flattens to $O(1)$} once the optimal $(s,a)$ pairs become identifiable, regardless of stream. In the weak-gap regime ($\Delta\!=\!0$, no separable optimum) FPOP behaves like EXP3—both are noise-limited and indistinguishable up to constants. FPOP also has substantially lower seed-to-seed variance once the gap opens, indicating reliable identification rather than lucky exploration.
+
+\paragraph{Topology where FPOP shines most.} The \textbf{bottleneck} ($W\!=\!4$) is FPOP's clearest win: only two MDP decisions, so the full-information signal collapses the problem to picking two $(s,a)$ pairs. Final strong-gap regret is $\approx 3$--$7$, essentially constant in $T$. The \textbf{parallel} setting is the most dramatic in absolute terms (FPOP $\approx 10$--$30$ vs.\ EXP3 $\approx 3000$).
+
+\paragraph{Where FPOP offers little gain.} On the \textbf{grid} in the weak regime, FPOP and EXP3 are within a constant factor; the MDP structure offers no leverage when there is no statistical signal to exploit.
+
+\paragraph{Adversarial behavior.} Under the same EMA adversary defined in the EXP3 section, FPOP \emph{loses to EXP3 on every topology and every $\alpha\!>\!0$}. The mechanism is the mirror image of FPOP's stochastic strength: full-information optimism causes FPOP to commit aggressively to whichever path currently looks best, but the adversary observes that commitment through the visit indicator and reactively pushes that exact path's emitted reward toward zero, so FPOP keeps re-committing to a target the adversary keeps undermining. At $\alpha=0.25$, FPOP's final regret reaches $812$ (grid), $637$ (bottleneck), $\mathbf{2248}$ (parallel) versus EXP3's $519, 480, 696$. The gap widens with $\alpha$: at $\alpha=1.0$ parallel reaches $\approx 2936$ for FPOP vs.\ $2085$ for EXP3. FPOP also exhibits markedly \emph{tighter} seed-to-seed bands than EXP3---its trap is reproducible.
+
+\section{Regret analysis and the role of graph structure}
+\label{sec:theory}
+
+The empirical role-reversal observed across our four topologies (grid, parallel, bottleneck, shuffled) and three regimes (stationary, switching, leader-punishing adaptive) admits a clean theoretical reading. We collect the relevant bounds, sketch the parts of the analysis that are specific to the layered-DAG / semi-bandit / full-information edge-feedback setup, and prove a small but explicit lemma that pinpoints \emph{why} an optimistic-planning algorithm is structurally penalised by a leader-punishing adversary.
+
+\subsection{Setup and two notions of regret}
+\label{sec:setup}
+
+Let $G=(V,E)$ be a layered DAG with $L+1$ layers $V=\mathcal{S}_0\cup\dots\cup\mathcal{S}_L$, source $s_0\in\mathcal{S}_0$ and a single sink in $\mathcal{S}_L$. Write $\mathcal{P}$ for the set of $s_0$-to-sink paths, $P=|\mathcal{P}|$, and $M\in\{0,1\}^{P\times E}$ for the path-edge incidence matrix. Per-round edge-loss vectors $\ell_1,\dots,\ell_T\in[0,1]^E$ arrive online; the learner picks an \emph{action} $a_t\in\mathcal{P}$ (a source-to-sink path) and incurs path loss
+\[
+\ell_t(a_t) \;=\; \sum_{e\in E} M_{a_t,e}\,\ell_t(e) \;\in\; [0,L].
+\]
+We use $a$ to denote the path-as-action in the abstract regret formalism below; the subsequent sections revert to $\pi$ when emphasising the path/policy structure of the action. The two are interchangeable: $a_t \equiv \pi_t \in \mathcal{P}$.
+
+
+\begin{definition}[External and policy regret; cf.\ {\cite[Ch.~11]{lattimore2020bandit}}]
+\label{def:regret}
+The \emph{external} (a.k.a.\ standard) regret is
+\[
+R_T \;=\; \sum_{t=1}^{T}\ell_t(a_t)\;-\;\min_{a\in\mathcal{P}}\sum_{t=1}^{T}\ell_t(a),
+\]
+where $\ell_t(a)$ is the round-$t$ loss the comparator action $a$ \emph{would have} incurred under the same emitted edge-loss vector $\ell_t$ that the learner faced.
+When the loss sequence is itself a function of the learner's past plays (\emph{adaptive} adversary), the per-round loss must be conditioned on the play history. We write
+\[
+\ell_t\bigl(a;\,a_{1:t-1}\bigr)\;:=\;\text{round-$t$ loss of action $a\in\mathcal{P}$ \emph{given} the realised history } a_{1:t-1}=(a_1,\dots,a_{t-1}),
+\]
+so $\ell_t(a_t;\,a_{1:t-1})$ is the learner's actual incurred loss and $\ell_t(a;\,a_{1:t-1})$ is a counterfactual: the loss a fresh play of $a$ would have triggered \emph{at the same adversary state} as round $t$. The \emph{policy} regret compares the learner's realised total loss against the loss stream the comparator would have generated had it been played throughout:
+writing $a^{1:t-1}:=(a,a,\dots,a)$ for the all-$a$ history,
+\[
+R_T^{\mathrm{pol}} \;=\; \sum_{t=1}^{T}\ell_t\!\bigl(a_t;\,a_{1:t-1}\bigr)\;-\;\min_{a\in\mathcal{P}}\sum_{t=1}^{T}\ell_t\!\bigl(a;\,a_{1:t-1}\bigr).
+\]
+\end{definition}
+
+Against an oblivious adversary the two coincide. Against an adaptive adversary (Section~\ref{sec:adaptive}) only $R_T^{\mathrm{pol}}\ge 0$ holds on the realised emitted stream; this is the regret notion used in our \texttt{compare\_policy\_regret*.py} experiments and is what the \emph{Sign sanity} assertion in those scripts enforces.
+
+\subsection{Stochastic regime: instance-independent rates}
+\label{sec:stoch-rates}
+
+The bounds in this section span three assumption levels: Theorem~\ref{thm:exp3-stoch} (EXP3) holds for arbitrary, possibly adversarial loss sequences; Theorem~\ref{thm:fpop-stoch} (FPOP) assumes i.i.d.\ stochastic edge costs and unknown stochastic transitions; the gap-dependent refinement of Section~\ref{sec:fpop-gap} additionally assumes a strictly positive suboptimality gap.
+
+Fix a per-edge mean $\bar\ell(e)\in[0,1]$ and a gap $\Delta = \min_{e\in\pi^\star,\,e'\notin\pi^\star}\bar\ell(e')-\bar\ell(e)>0$ between every optimal and non-optimal edge. The two algorithms achieve qualitatively different rates.
+
+\begin{theorem}[EXP3 with shifted semi-bandit estimator; {\cite{gyorgy2007line}, \cite[Ch.~30]{lattimore2020bandit}}]
+\label{thm:exp3-stoch}
+Algorithm~\ref{alg:exp3} run with $\eta=\sqrt{2\log(P)/(LET)}$, $\gamma=\eta L$, $\beta=\eta/2$ (which lies in $(0,1)\times(0,1)\times(0,\infty)$ for any $T\ge 2L\log P/E$) satisfies, against any (possibly adversarial) loss sequence in $[0,1]^E$,
+\begin{equation}
+\label{eq:exp3-bound}
+\E[R_T] \;=\; O\!\left(\sqrt{L\,E\,T\,\log P}\right).
+\end{equation}
+The bound is tight up to constants: for combinatorial semi-bandits there exists a stochastic instance on which any algorithm incurs $\Omega(\sqrt{LET})$ regret \cite[Ch.~30]{lattimore2020bandit}.
+\end{theorem}
+
+\begin{proof}[Proof sketch]
+The shifted estimator $\hat g_{t,e}=((1-\ell_{t,e}+\beta)\mathbf{1}\{e\in\pi_t\}+\beta\,\mathbf{1}\{e\notin\pi_t\})/\max(q_e,\varepsilon)$ is biased upward by $\beta/q_e$ with second moment bounded by $(1+\beta)^2/q_e$. Standard mirror-descent analysis of the path softmax with negative entropy regulariser yields the three-term decomposition
+\begin{equation}
+\label{eq:exp3-decomp}
+\E[R_T] \;\le\; \underbrace{\frac{\log P}{\eta}}_{\text{(i) regulariser}} \;+\; \underbrace{\eta \sum_{t=1}^{T}\E\!\left[\sum_{e}p_t(e)\,\hat g_{t,e}^2\right]}_{\text{(ii) stability / variance}} \;+\; \underbrace{\beta\,L\,T}_{\text{(iii) shift bias}},
+\end{equation}
+where $p_t(e)=\sum_j p_t(j)M_{je}$ is the edge marginal of the path softmax. Each term has a clean origin:
+\begin{itemize}[leftmargin=*, itemsep=0.15em, topsep=0.2em]
+    \item \textbf{(i) Regulariser ($\log P/\eta$).} This is the Bregman divergence from the initial uniform softmax over $P$ paths to the best-in-hindsight path, expressed in the negative-entropy potential. It is the price of starting un-informed: with $P$ paths the worst case is $\log P$ nats of uncertainty, and an aggressive step-size $\eta$ amortises this cost faster (hence $1/\eta$).
+    \item \textbf{(ii) Stability / variance.} This is the local-norm second-order term from mirror descent. The quantity $\sum_e p_t(e)\,\hat g_{t,e}^2$ measures how much the softmax would move under a single estimator step; importance-weighting inflates $\hat g_{t,e}^2$ by $1/q_e$, while the marginal weight $p_t(e)\le q_e/(1-\gamma)$ cancels the dangerous $1/q_e$ blow-up. The factor $\eta$ in front says larger steps incur larger per-round drift.
+    \item \textbf{(iii) Shift bias ($\beta L T$).} The bias $\beta/q_e$ deterministically biases every $\hat g_{t,e}$ upward; summed over the $L$ edges of the played path and over $T$ rounds, this contributes $\beta L T$ to the expected regret. It is the price for shrinking the variance of the importance weights.
+\end{itemize}
+The three terms trade off against each other through $(\eta,\gamma,\beta)$: increasing $\eta$ reduces (i) but inflates (ii); increasing $\beta$ tames variance in (ii) but inflates (iii). By construction $p_t(e)\le q_e/(1-\gamma)$, so the stability term is bounded by $\eta L E T(1+\beta)^2/(1-\gamma)$. Choosing $(\eta, \gamma, \beta)$ to balance the three terms gives $\E[R_T] = O(\sqrt{LET\log P})$.
+\end{proof}
+
+\begin{theorem}[FPOP under stochastic transitions; {\cite[Thm.~1]{neu2012adversarial}}]
+\label{thm:fpop-stoch}
+For appropriate choices of $\eta$ and $\delta$, Algorithm~\ref{alg:fpop} satisfies
+\begin{equation}
+\label{eq:fpop-worst}
+\mathbb{E}[R_T] = \widetilde{O}\!\left(L\,|\mathcal{S}||\mathcal{A}|\sqrt{T}\right),
+\end{equation}
+where $\widetilde{O}$ hides logarithmic factors in $T$, $|\mathcal{S}|$, and $|\mathcal{A}|$.
+\end{theorem}
+
+\noindent\textbf{Derivation from the detailed bound.}
+Theorem~\ref{thm:fpop-stoch} is a simplification of the more detailed Theorem~2 of
+\cite{neu2012adversarial} (Appendix~B), obtained by a trivial combination of
+Lemmas~2, 3, and~5. Before optimising $\eta$, the expected regret
+decomposes into two groups:
+\begin{align*}
+V_T^* - \mathbb{E}\!\left[\sum_{t=1}^T v_t(\pi_t)\right]
+&\leq
+\underbrace{L|\mathcal{S}||\mathcal{A}|
+  \log_2\!\!\left(\frac{8T}{|\mathcal{S}||\mathcal{A}|}\right)
+  \frac{\ln\!\left(\frac{|\mathcal{S}||\mathcal{A}|}{L}\right)+1}{\eta}
+  +\,\eta\,T L(e-1)|\mathcal{S}||\mathcal{A}|}_{\text{FPL perturbation cost (Lemmas~2 and~3)}}\\
+&\quad+
+\underbrace{(\sqrt{2}+1)L|\mathcal{S}|
+  \sqrt{T|\mathcal{A}|\ln\frac{T|\mathcal{S}||\mathcal{A}|}{\delta L}}
+  +L|\mathcal{S}|\sqrt{2T\ln\tfrac{L}{\delta}}
+  +3\delta TL}_{\text{transition estimation, martingale, and failure event (Lemma~5)}}.
+\end{align*}
+The first group contains a $1/\eta$ term (perturbation magnitude,
+from Lemma~2) and an $\eta T$ term (perturbation bias, from Lemma~3)
+that trade off against each other. Setting
+\[
+  \eta^* = \sqrt{\frac{\log_2\!\!\left(\frac{8T}{|\mathcal{S}||\mathcal{A}|}\right)
+    \cdot\left(\ln\!\left(\frac{|\mathcal{S}||\mathcal{A}|}{L}\right)+1\right)}
+    {T(e-1)}}
+\]
+balances them into the dominant term
+$2L|\mathcal{S}||\mathcal{A}|\sqrt{T(e-1)
+\log_2\!\!\left(\frac{8T}{|\mathcal{S}||\mathcal{A}|}\right)
+\!\cdot\!\left(\ln\!\!\left(\frac{|\mathcal{S}||\mathcal{A}|}{L}\right)+1\right)}$,
+which is linear in $|\mathcal{A}|$. The second group is sub-dominant
+(polynomial factor $L|\mathcal{S}|\sqrt{|\mathcal{A}|T}$, smaller by
+$\sqrt{|\mathcal{A}|}$). Setting $\delta = 1/T$ and absorbing all
+logarithmic factors into the $\widetilde{O}$ yields Theorem~1 of
+\cite{neu2012adversarial}, which is Theorem~\ref{thm:fpop-stoch} above.
+\subsection{Instance-dependent rate for FPOP under a positive gap}
+\label{sec:fpop-gap}
+
+\begin{theorem}[Gap-dependent exploration cost for FPOP]
+\label{thm:fpop-gap}
+Assume the edge costs are i.i.d.\ with the per-edge suboptimality gap $\Delta>0$ defined in Section~\ref{sec:stoch-rates}, and run Algorithm~\ref{alg:fpop} with perturbation scale $\eta=1/\sqrt{T}$ and $\delta\in(0,1)$. With probability at least $1-\delta$, the regret FPOP incurs while the
+empirical edge-cost means have not yet separated $\pi^\star$ from its competitors is bounded by
+\begin{equation}
+\label{eq:fpop-gap}
+R_T^{\mathrm{exp}} \;=\; O\!\left(\frac{|\mathcal{S}||\mathcal{A}|
+\log(T|\mathcal{S}||\mathcal{A}|/\delta)}{\Delta}\right).
+\end{equation}
+The total regret remains governed by the gap-independent FPL perturbation
+cost of Theorem~\ref{thm:fpop-stoch}, $R_T = \widetilde{O}(L|\mathcal{S}||\mathcal{A}|\sqrt{T})$,
+which dominates $R_T^{\mathrm{exp}}$. A positive gap therefore reduces the exploration component from $\sqrt{T}$ to $\log T/\Delta$, but does not
+improve the worst-case rate.
+\end{theorem}
+
+\begin{proof}
+Let $\hat{\ell}(s,a) = R(s,a)/N(s,a)$ be the empirical edge-cost mean.
+
+\emph{Concentration.} By Hoeffding's inequality on the i.i.d.\ costs, with
+probability at least $1-\delta$, simultaneously for all $(s,a)$ and all
+visit counts,
+\[
+\big|\hat{\ell}(s,a) - \bar{\ell}(s,a)\big|
+\le \sqrt{\frac{\log(2T|\mathcal{S}||\mathcal{A}|/\delta)}{2N(s,a)}}.
+\]
+
+\emph{Identification threshold.} Fix a suboptimal edge $e=(s,a)$ with
+per-edge suboptimality $\delta_e := \bar{\ell}(e) - \bar{\ell}(e^\star_s)
+\ge \Delta$, where $e^\star_s$ is the optimal edge at $s$. Once
+$N(s,a) \ge 8\log(2T|\mathcal{S}||\mathcal{A}|/\delta)/\delta_e^2$, the two
+confidence intervals separate, so the optimistic empirical estimate no
+longer ranks $e$ above $e^\star_s$ and $e$ is not selected at $s$.
+
+\emph{Visit count.} Hence $e$ is traversed at most
+$N_e \le 8\log(2T|\mathcal{S}||\mathcal{A}|/\delta)/\delta_e^2$ times over
+the whole run. (The $\delta_e^2$ appears here, in the visit count.)
+
+\emph{Regret.} Each traversal of a suboptimal edge $e$ contributes at least
+its per-edge suboptimality $\delta_e \ge \Delta$ to the expected regret, so
+\[
+R_T^{\mathrm{exp}}
+= \sum_{e:\,\delta_e>0} \delta_e\, N_e
+\le \sum_{e:\,\delta_e>0}
+   \frac{8\log(2T|\mathcal{S}||\mathcal{A}|/\delta)}{\delta_e}
+\le \frac{8|\mathcal{S}||\mathcal{A}|\log(2T|\mathcal{S}||\mathcal{A}|/\delta)}{\Delta},
+\]
+where the cancellation $\delta_e \cdot \delta_e^{-2} = \delta_e^{-1}$ turns
+the $1/\delta_e^2$ visit count into a $1/\delta_e$ regret contribution.
+The remaining regret, from episodes in which the perturbations
+$Y\sim\mathrm{Exp}(\eta)$ alter the optimistic plan after the means have
+separated, is bounded by the gap-independent rate of Theorem~\ref{thm:fpop-stoch}, which
+holds for any reward stream. Adding the two components and noting the
+$\widetilde{O}(\sqrt{T})$ term dominates yields the claim.
+\end{proof}
+
+\noindent\textbf{Remark (relation to \cite[Thm.~2]{neu2012adversarial}, and the empirical flattening).}
+The decomposition mirrors the term structure of Theorem~2 of \cite{neu2012adversarial}:
+the FPL perturbation term (Term~1 there) is gap-independent and dominates at $\widetilde{O}(\sqrt{T})$, while a positive gap improves only the exploration component to $O(\log T/\Delta)$. With the perturbations retained, the worst-case rate therefore stays $\widetilde{O}(\sqrt{T})$.
+The near-flat regret observed empirically reflects the FPL term lying far
+below its worst-case value on benign stochastic instances --- the tiny $\eta = 1/\sqrt{T}$ perturbations rarely flip a well-separated optimum --- rather than a provably improved rate. Finally, $O(\log T/\Delta)$ is asymptotic and decreasing in $\Delta$; before identification (horizon $< \log T/\Delta^2$) the per-mistake cost $\sim \Delta$ dominates and regret grows as $\sim \Delta T$, increasing with $\Delta$, which accounts for the higher transient regret seen at larger gaps in the experiments.
+\\
+
+\noindent The two bounds give the formal version of the empirical role split:
+\begin{itemize}[leftmargin=*,itemsep=0.25em]
+    \item \textbf{EXP3} (Theorem~\ref{thm:exp3-stoch}) carries no instance dependence in (\ref{eq:exp3-bound}): the $\sqrt T$ rate is paid even at large $\Delta$, because the path softmax never freezes and uniform exploration $\gamma/P$ keeps probing every path.
+    \item \textbf{FPOP}'s gap-dependent bound (Theorem~\ref{thm:fpop-gap}, eq.~(\ref{eq:fpop-gap})) is realised concretely by the epoch-update schedule: once each $(s,a)$'s within-epoch visit count exceeds the epoch-start count $N(s,a)$, the optimistic plan stops changing, the perturbations are re-drawn from a fixed distribution, and regret accrues only through residual $Y(s,a)$ noise.
+\end{itemize}
+
+\subsection{Switching environment: dynamic regret under the Tsallis-INF §8 schedule}
+\label{sec:switching}
+
+Let the loss sequence consist of $S$ stationary regimes, with boundaries $0=t_0<t_1<\dots<t_S=T$ and a fixed within-regime per-edge optimum $\pi^\star_k$ on $[t_k,t_{k+1})$. Following the standard comparator-class template of \cite[Ch.~31]{lattimore2020bandit}, the dynamic regret is defined by minimising over the product comparator space $\mathcal{P}^S$ \emph{outside} the time-sum:
+\begin{equation}
+\label{eq:dyn-regret}
+R_T^{\mathrm{dyn}} \;=\; \sum_{t=1}^{T}\ell_t(\pi_t)\;-\;\min_{(\pi^{(0)},\dots,\pi^{(S-1)})\in\mathcal{P}^{S}}\;\sum_{k=0}^{S-1}\sum_{t=t_k}^{t_{k+1}-1}\ell_t\!\bigl(\pi^{(k)}\bigr).
+\end{equation}
+The comparator is thus the best $S$-piecewise-constant path sequence in hindsight, chosen jointly across all regimes from $\mathcal{P}^S$.
+
+\paragraph{Equivalence with the per-regime-min form.}
+Because the regime-$k$ comparator $\pi^{(k)}$ only enters the regime-$k$ block of the loss sum, the joint minimisation in \eqref{eq:dyn-regret} decouples into $S$ independent per-regime minima:
+\begin{equation}
+\label{eq:dyn-regret-sep}
+\min_{(\pi^{(0)},\dots,\pi^{(S-1)})\in\mathcal{P}^{S}}\;\sum_{k=0}^{S-1}\underbrace{\sum_{t=t_k}^{t_{k+1}-1}\ell_t\!\bigl(\pi^{(k)}\bigr)}_{=:\;f_k(\pi^{(k)})}
+\;=\;\sum_{k=0}^{S-1}\min_{\pi\in\mathcal{P}}\sum_{t=t_k}^{t_{k+1}-1}\ell_t(\pi).
+\end{equation}
+
+\begin{lemma}[Separable minimisation]
+\label{lem:sep-min}
+Let $\mathcal{P}$ be a non-empty finite set and let $f_0,\dots,f_{S-1}:\mathcal{P}\to\mathbb{R}$ be arbitrary. Then
+\[
+\min_{(\pi^{(0)},\dots,\pi^{(S-1)})\in\mathcal{P}^{S}}\sum_{k=0}^{S-1}f_k\!\bigl(\pi^{(k)}\bigr)\;=\;\sum_{k=0}^{S-1}\min_{\pi\in\mathcal{P}}f_k(\pi).
+\]
+\end{lemma}
+
+\begin{proof}
+Write $V_{\mathrm{joint}}$ for the LHS and $V_{\mathrm{sep}}$ for the RHS.
+
+\emph{($V_{\mathrm{joint}}\le V_{\mathrm{sep}}$.)} For each $k$, pick any $\pi^\star_k\in\argmin_{\pi\in\mathcal{P}}f_k(\pi)$; such a minimiser exists because $\mathcal{P}$ is finite and non-empty. The tuple $(\pi^\star_0,\dots,\pi^\star_{S-1})$ lies in $\mathcal{P}^{S}$, hence is feasible for the joint minimisation, so by the definition of minimum
+\[
+V_{\mathrm{joint}}\;\le\;\sum_{k=0}^{S-1}f_k(\pi^\star_k)\;=\;\sum_{k=0}^{S-1}\min_{\pi\in\mathcal{P}}f_k(\pi)\;=\;V_{\mathrm{sep}}.
+\]
+
+\emph{($V_{\mathrm{joint}}\ge V_{\mathrm{sep}}$.)} Fix an \emph{arbitrary} tuple $(\pi^{(0)},\dots,\pi^{(S-1)})\in\mathcal{P}^{S}$. Coordinate-wise, $f_k(\pi^{(k)})\ge \min_{\pi\in\mathcal{P}}f_k(\pi)$ for every $k$ by definition of the minimum; summing the $S$ inequalities,
+\[
+\sum_{k=0}^{S-1}f_k\!\bigl(\pi^{(k)}\bigr)\;\ge\;\sum_{k=0}^{S-1}\min_{\pi\in\mathcal{P}}f_k(\pi)\;=\;V_{\mathrm{sep}}.
+\]
+Since the right-hand side is a constant lower bound that holds for \emph{every} feasible tuple, it also lower-bounds the infimum over tuples:
+\[
+V_{\mathrm{joint}}\;=\;\min_{(\pi^{(0)},\dots,\pi^{(S-1)})\in\mathcal{P}^{S}}\sum_{k=0}^{S-1}f_k\!\bigl(\pi^{(k)}\bigr)\;\ge\;V_{\mathrm{sep}}.
+\]
+
+\noindent Both inequalities together give $V_{\mathrm{joint}}=V_{\mathrm{sep}}$.
+\end{proof}
+
+\noindent Applying Lemma~\ref{lem:sep-min} with $f_k(\pi)=\sum_{t=t_k}^{t_{k+1}-1}\ell_t(\pi)$ gives \eqref{eq:dyn-regret-sep}. Two remarks on the hypothesis:
+
+\begin{itemize}[leftmargin=*, itemsep=0.15em, topsep=0.2em]
+    \item The lemma uses no convexity, monotonicity, or sign assumption on $f_k$ — only that the objective is a \emph{separable sum}, i.e.\ each term depends on exactly one coordinate of the joint argument. This is exactly the structure of \eqref{eq:dyn-regret}: the regime-$k$ comparator $\pi^{(k)}$ does not enter $f_j$ for $j\ne k$.
+    \item The separability holds because the piecewise-constant comparator class is by definition \emph{non-adaptive} — the regime-$k$ choice cannot influence the losses observed in any other regime. (This is the precise distinction between the comparator and the learner: against an adaptive adversary the learner's play history feeds back into the loss stream, which is why $R_T^{\mathrm{pol}}$ in Definition~\ref{def:regret} cannot be split similarly.)
+\end{itemize}
+
+\noindent We therefore use the comparator-class form \eqref{eq:dyn-regret} throughout — it instantiates the universal template $R_T=\sum_t\ell_t(a_t)-\min_{u\in\mathcal{U}}\sum_t\ell_t(u_t)$ with $\mathcal{U}=\mathcal{P}^{S}$, matching how static, switching, and fully dynamic regret are written in \cite{lattimore2020bandit} — while invoking the per-regime decomposition \eqref{eq:dyn-regret-sep} whenever it is computationally or analytically convenient.
+
+\begin{proposition}[Dynamic regret of EXP3 with regime restarts]
+\label{prop:exp3-dyn}
+Applying Theorem~\ref{thm:exp3-stoch} per regime and union-bounding over $S$ regimes,
+\[
+\E\!\left[R_T^{\mathrm{dyn}}\right] \;\le\; 2\sqrt{2\,L\,E\,T\,S\,\log P}.
+\]
+Without restarts EXP3's softmax retains stale weights and the analysis breaks: a single bad regime saturates the weights and the worst-case dynamic regret becomes $\Theta(T)$.
+\end{proposition}
+
+\begin{proposition}[FPOP recovery time per switch]
+\label{prop:fpop-switch}
+At a regime change occurring inside an FPOP epoch, the cumulative reward register $R(s,a)$ contains $\Theta(t_k - t_{k-1})$ rounds of stale evidence biased \emph{against} the new optimum. Recovery requires the within-epoch visit counts to reach $N(s,a)$ under the new regime, which under a gap $\Delta_{\mathrm{new}}$ on the new optimal edges costs $O(|\mathcal{S}||\mathcal{A}|/\Delta_{\mathrm{new}}^2)$ rounds before the optimistic plan switches.
+\end{proposition}
+
+\noindent The Tsallis-INF \cite[§8]{zimmert2021tsallis} switching schedule used in our experiments alternates the per-arm optimum at exponentially growing intervals (factor $1.6$); we use $T_k - T_{k-1} = 200\cdot 1.6^{k-1}$, so $S = O(\log T/\log 1.6) = O(\log T)$.
+
+\noindent Proposition~\ref{prop:exp3-dyn} thus predicts only a $\sqrt{\log T}$ overhead for EXP3 with restarts; FPOP, by contrast, pays the recovery cost at each new epoch. This matches what is visible in the right-hand panel of \texttt{compare\_best.png} on every topology: EXP3 tracks a smooth $\sqrt T$ shape while FPOP shows step-shaped recoveries at the regime boundaries.
+
+\subsection{Adaptive adversary and the optimism trap}
+\label{sec:adaptive}
+
+The leader-punishing EMA adversary used in \texttt{compare\_policy\_regret*.py} emits, on every edge $e$,
+\begin{equation}
+\label{eq:ema-adv}
+r_t(e) \;=\; \mathrm{clip}\!\big(b_t(e) - \alpha\,\mu_t(e),\,0,\,1\big),\qquad \mu_{t+1}(e) = (1-\eta_{\mathrm{adv}})\,\mu_t(e) + \eta_{\mathrm{adv}}\,\mathbf{1}\{e\in\pi_t\},
+\end{equation}
+with base stream $b_t$ at fixed per-edge variance $1/12$ and zero mean gap. We write $\mu_t$ here for what the EXP3 section called $\mathrm{ema}_t$, and $\eta_{\mathrm{adv}}$ for the EMA decay rate (denoted $\eta$ in §1, here disambiguated from the FPOP perturbation scale also called $\eta$). Because $\mu_t$ depends on $\pi_{1:t-1}$, this is an adaptive adversary in the sense of Definition~\ref{def:regret}.
+
+\begin{lemma}[Concentration penalty under EMA punishment]
+\label{lem:concentration-trap}
+Let an algorithm $\mathcal{A}$ play $\pi_t\sim p_t$ with $p_t$ history-dependent. For any edge $e^\star$,
+\[
+\E\!\left[\sum_{t=1}^{T}\mu_t(e^\star)\right]
+\;=\; \eta_{\mathrm{adv}}\sum_{t=1}^{T}\sum_{s<t}(1-\eta_{\mathrm{adv}})^{t-1-s}\,\Pr[e^\star\in\pi_s].
+\]
+If the marginal stabilises at $\Pr[e^\star\in\pi_t]\to p_\infty\ge p_0$ for all $t\ge t_0$, then for $T\gg 1/\eta_{\mathrm{adv}}$
+\begin{equation}
+\label{eq:ema-penalty}
+\E\!\left[\sum_{t=1}^{T}\bigl(b_t(e^\star)-r_t(e^\star)\bigr)\right] \;\ge\; \alpha\,p_0\,(T-t_0)\;-\;O(1/\eta_{\mathrm{adv}}).
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Direct expansion of the EMA recursion (\ref{eq:ema-adv}) gives $\mu_t(e)=\eta_{\mathrm{adv}}\sum_{s<t}(1-\eta_{\mathrm{adv}})^{t-1-s}\mathbf{1}\{e\in\pi_s\}$. Taking expectations and applying $\Pr[e^\star\in\pi_s]\ge p_0$ for $s\ge t_0$ yields $\E[\mu_t(e^\star)]\ge p_0\bigl(1-(1-\eta_{\mathrm{adv}})^{t-t_0}\bigr)$. Summing over $t\in[t_0,T]$ and ignoring the geometric burn-in of size $1/\eta_{\mathrm{adv}}$ gives (\ref{eq:ema-penalty}); the $\mathrm{clip}$ in (\ref{eq:ema-adv}) only shrinks $r_t$ further so the inequality survives.
+\end{proof}
+
+\noindent The lemma quantifies the trap: the adversary subtracts a \emph{linear-in-$T$} penalty proportional to the marginal probability the algorithm puts on its preferred edge.
+
+\begin{corollary}[FPOP vs.\ EXP3 lower bounds under EMA adversary]
+\label{cor:fpop-vs-exp3-pol}
+Let $L^\star$ denote the length of the optimistic plan. Under the EMA adversary (\ref{eq:ema-adv}), against the policy-regret comparator of Definition~\ref{def:regret}:
+\begin{itemize}[leftmargin=*,itemsep=0.25em]
+    \item \textbf{FPOP.} Theorem~\ref{thm:fpop-gap} with $\Delta>0$ on the \emph{base} stream gives $\Pr[\pi_t=\pi^\star]\to 1$, hence $p_0\approx 1$ on each $e^\star\in\pi^\star$. Lemma~\ref{lem:concentration-trap} yields $R_T^{\mathrm{pol}}\ge \alpha\,L^\star\,T - O(L^\star/\eta_{\mathrm{adv}})$.
+    \item \textbf{EXP3.} The uniform exploration $\gamma/P$ caps the per-path marginal at $1-\gamma+\gamma c_{e^\star}/P$, so the per-edge marginal is bounded by $p_0\le \min(1, c_{e^\star}/E_{\mathrm{eff}})$ for $E_{\mathrm{eff}}$ the number of edges through which the uniform exploration mass is spread. The same lemma yields $R_T^{\mathrm{pol}}\le \alpha\,L^\star\,T\cdot(c_{e^\star}/E_{\mathrm{eff}}) + \widetilde O(\sqrt T)$.
+\end{itemize}
+\end{corollary}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{grid/figures/policy_regret_eta_sweep.png}
+\caption{Policy regret under the EMA adversary, $\eta_{\text{FPOP}}\times\alpha$
+sweep (grid topology). No setting reaches the EXP3 band.}
+\label{fig:eta-sweep}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{grid/figures/policy_regret_delta_sweep.png}
+\caption{Policy regret under the EMA adversary, $\delta\times\alpha$ sweep
+(grid topology).}
+\label{fig:delta-sweep}
+\end{figure}
+
+\noindent The corollary makes the empirical role-reversal at every $\alpha>0$ a direct consequence of the marginal-distribution shape: the $(\eta\times\alpha)$ and $(\delta\times\alpha)$ sweeps (Figures~\ref{fig:eta-sweep}--\ref{fig:delta-sweep}, shown for the grid topology) confirm that no FPOP hyperparameter setting reaches the EXP3 band; the bottleneck and parallel topologies give essentially identical results and are omitted for space, because no perturbation scale $\eta_{\mathrm{FPOP}}$ large enough to spread FPOP's marginals away from $\pi^\star$ also keeps the optimistic-planning bound (\ref{eq:fpop-worst}) tractable.
+
+\subsection{Reading the bounds through each topology}
+\label{sec:topology}
+
+Plugging the topology constants into Theorems~\ref{thm:exp3-stoch}--\ref{thm:fpop-gap} reproduces the empirical hierarchy.
+
+\paragraph{Parallel ($K$ disjoint paths of length $L$).}
+$|\mathcal{S}|=KL+2$, $|\mathcal{A}(s_0)|=K$, $E=KL$, $P=K$. The EXP3 bound (\ref{eq:exp3-bound}) becomes $\E[R_T] = O(\sqrt{LKT\log K})$; the FPOP gap-dependent bound (\ref{eq:fpop-gap}) becomes $O(K\log T/\Delta)$. The exponential gap in the strong-gap regime stems entirely from EXP3's lack of cross-path information sharing: paths share no edges, so each one's softmax weight is updated only on the rounds it is sampled---effective sample size $T/K$, regret summing over $K$ independent path classes.
+
+\paragraph{Bottleneck ($W$ binary decisions).}
+$|\mathcal{S}|=2L+2$, $|\mathcal{A}|=2$ at each decision, $E=2W$, $P=2^W$. EXP3: $O(\sqrt{LW^2T})$. FPOP under gap: $O(W\log T/\Delta)=O(\log T)$. The exponential gap is now driven by the $\log P = W$ factor in EXP3 versus FPOP's per-decision $|\mathcal{A}|=2$.
+
+\paragraph{Grid ($K\times K$).}
+$|\mathcal{S}|=K^2$, $|\mathcal{A}(s)|\le 2$, $E=O(K^2)$, $P=\binom{2K-2}{K-1}$. Crucially, paths overlap heavily: central edges lie on $\Theta(P/K)$ paths each. This makes the edge marginals $q_e$ large on central edges, dampening the variance penalty in Theorem~\ref{thm:exp3-stoch}; the path-level $\log P=O(K\log K)$ factor is countered by the same overlap that makes per-edge information broadly informative. Both bounds scale like $K^{1.5}$ up to log factors, matching the observed near-tie in the weak-gap regime.
+
+\paragraph{Shuffled ($K=2$, $L=8$, $P=128$, $E=28$).}
+The shuffled construction yields a path-to-edge ratio $P/E\approx 4.6$: substantially less than bottleneck ($2^W/2W\to\infty$) but more than parallel ($1/L$). Plugging into (\ref{eq:exp3-bound}) gives EXP3 regret $O(\sqrt{8\cdot 28\cdot T\cdot 7})\approx O(\sqrt{1568\,T})$; the FPOP gap-dependent bound (\ref{eq:fpop-gap}) gives $O(\log T)$. Empirically (see \texttt{shuffled/figures/compare\_best.png}) shuffled sits squarely between bottleneck and grid: the two algorithms are within a constant factor in the stationary panel and EXP3 visibly catches up at every regime boundary in the switching panel, mirroring the theory above.
+
+\section{Discussion}
+The two algorithms exchange roles cleanly between the stochastic and adversarial regimes, and the reason is the same property---FPOP's full-information optimism---wearing opposite costumes.
+
+\paragraph{Stochastic regime: optimism is a feature.} When edge costs are i.i.d.\ and there is a statistical gap, FPOP's per-$(s,a)$ decomposition lets it identify the optimal action at each decision point from full-information edge feedback, then ride the resulting plug-in shortest path. Regret flattens to $O(1)$ once identification has occurred, and seed-to-seed variance collapses because identification is reliable, not lucky. EXP3, which only sees the chosen path's edge costs and reasons at the path level, cannot share information across overlapping paths and pays $\widetilde O(\sqrt T)$ per path-class; the cost is most visible on \textbf{parallel} ($K\!=\!20$) and \textbf{bottleneck} ($W\!=\!4$), where path overlap is exactly the structure FPOP exploits. The grid is the only stochastic environment where the two are within a constant of each other---there the action set is small enough that EXP3's path-level updates do not waste much.
+
+\paragraph{Adversarial regime: optimism becomes a trap.}
+Under the leader-punishing EMA adversary, FPOP's commitment is a liability rather than an asset. Optimism concentrates visits on the apparent best $(s,a)$ pairs; the adversary observes that concentration via the visit indicator and reactively drains the emitted reward of those exact edges, so the path FPOP just chose becomes the path FPOP next regrets. EXP3's exponential-weights mass is diffuse by construction, which here functions as built-in robustness: there is no single edge for the adversary to punish hard. The result is the role reversal we observe across all three topologies---EXP3 ends with strictly lower final regret at every $\alpha\!>\!0$, and FPOP's tighter error bars (which signaled reliable identification in the stochastic case) here signal a reliably reproducible trap. The adversarial weakness is therefore a function of how concentrated the adversary's punishment can be on the algorithm's preferred actions: when each visit translates directly into a per-edge penalty against a small action set, optimism is exactly the wrong inductive bias. Concretely, at $\alpha=0.25$ the final policy regret is $812/637/2248$ (grid/bottleneck/parallel) for FPOP versus $519/480/696$ for EXP3, and the gap widens with $\alpha$: at $\alpha=1.0$ the parallel topology reaches $\approx 2936$ for FPOP against $2085$ for EXP3. EXP3 ends with strictly lower regret at every $\alpha>0$. Corollary~\ref{cor:fpop-vs-exp3-pol} explains the mechanism: FPOP's marginal mass on its preferred edge satisfies $p_0\approx 1$, so Lemma~\ref{lem:concentration-trap} forces a linear-in-$T$ penalty $\alpha L^\star T$, while EXP3's uniform exploration caps that marginal and holds the penalty a constant fraction below it. The sweeps in Figures~\ref{fig:eta-sweep}--\ref{fig:delta-sweep} show this separation persists across the whole hyperparameter grid.
+
+\paragraph{Takeaway for problem-class characterization.} The choice between EXP3 and FPOP cannot be made on topology alone---it must also account for whether the environment is stochastic or reactive. FPOP dominates when (i) there is a learnable per-$(s,a)$ signal and (ii) feedback does not feed back into adversary behavior. Once either assumption is broken, EXP3's path-level pessimism becomes the safer default. This motivates the best-of-both-worlds direction: a procedure whose exploration concentrates as evidence accumulates (FPOP-like) but whose concentration is bounded enough to avoid being singled out by an adaptive opponent (EXP3-like).
+
+\phantom{\cite{gyorgy2007line,lattimore2020bandit,rosenberg2020near}}
+
+\phantom{\cite{gyorgy2007line,lattimore2020bandit,rosenberg2020near}}
+
+
+\bibliographystyle{plain}
+\bibliography{names}
+
+\end{document}

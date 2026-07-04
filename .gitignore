@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# LaTeX
+*.aux
+*.log
+*.out
+
+# Generated figures
+figures/
+
+# Reference PDFs (third-party, not for public distribution)
+papers/
+
+# macOS
+.DS_Store
